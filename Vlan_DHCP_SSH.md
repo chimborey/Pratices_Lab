@@ -1107,3 +1107,702 @@ line vty 0 4
 end
 write memory
 ```
+# Practice Lab 7: Hub-and-Spoke Enterprise Network (4 Routers) with OSPF, Multi-VLAN, DHCP, and SSH
+
+## 📌 Overview
+This lab demonstrates a scalable **Hub-and-Spoke** enterprise network architecture using **Cisco Packet Tracer**. A central Headquarters router (`Router0`) interconnects three remote branch offices (`Router1`, `Router2`, and `Router3`) using both GigabitEthernet Cross-Over links and a **Serial WAN link (`HWIC-2T`)**. All four routers run **OSPF Dynamic Routing (Area 0)**, **802.1Q Inter-VLAN Routing**, multi-pool **DHCP**, and secure remote administration via **SSHv2**.
+
+---
+
+## 🛠️ Network Topology & Devices
+* **1x Hub Core Router (`Router0` - Cisco 2911 + `HWIC-2T`)**: Acts as the central network hub connecting all three branch routers, handling `VLAN 10` & `VLAN 20`, DHCP pools, OSPF Area 0, and SSHv2.
+* **3x Spoke Branch Routers (`Router1`, `Router2`, `Router3` - Cisco 2911)**: Remote branch gateways (`Router3` equipped with `HWIC-2T` for Serial WAN connectivity), each managing two department VLANs, local DHCP pools, OSPF Area 0, and SSHv2.
+* **4x Cisco 2960 Access Switches (`Switch0` – `Switch3`)**: Segment branch hosts into eight distinct VLANs and uplink to their respective routers via `802.1Q` Trunk links.
+* **8x End Devices (`PC0` – `PC7`)**: Dynamically obtain IPv4 configurations across eight routed VLAN subnets via DHCP.
+
+### 🖼️ Topology Diagram
+<img width="1917" height="1078" alt="Screenshot 2026-12-30 064645" src="https://github.com/user-attachments/assets/d5e03755-2d26-42d6-8225-0638f133cb34" />
+
+---
+
+## 📊 IP Addressing, VLAN & OSPF Table
+
+### 1. WAN Inter-Router Links (`OSPF Area 0`)
+
+| Link | Hub Interface (`Router0`) | Hub IP | Spoke Interface | Spoke IP | Subnet Mask | Link Type |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`Router0 ↔ Router1`** | `Gig0/1` | `10.0.0.1` | `R1 (Gig0/1)` | `10.0.0.2` | `255.255.255.252` | Ethernet Cross-Over |
+| **`Router0 ↔ Router2`** | `Gig0/2` | `10.0.0.5` | `R2 (Gig0/1)` | `10.0.0.6` | `255.255.255.252` | Ethernet Cross-Over |
+| **`Router0 ↔ Router3`** | `Serial0/3/0` | `10.0.0.9` | `R3 (Serial0/3/0)` | `10.0.0.10` | `255.255.255.252` | Serial WAN (`HWIC-2T`) |
+
+### 2. LAN VLANs & DHCP Pools
+
+| Branch Router | Switch | Host | VLAN ID | Access Port | Sub-Interface | Gateway IP | Subnet Mask | DHCP Pool (Excl `.1`-`.5`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`Router0` (HQ)** | `Switch0` | `PC0` | `VLAN 10` | `Fa0/1` | `Gig0/0.10` | `192.168.10.1` | `255.255.255.0` | `VLAN10_POOL` |
+| **`Router0` (HQ)** | `Switch0` | `PC1` | `VLAN 20` | `Fa0/2` | `Gig0/0.20` | `192.168.20.1` | `255.255.255.0` | `VLAN20_POOL` |
+| **`Router1` (BR1)** | `Switch1` | `PC2` | `VLAN 30` | `Fa0/1` | `Gig0/0.30` | `192.168.30.1` | `255.255.255.0` | `VLAN30_POOL` |
+| **`Router1` (BR1)** | `Switch1` | `PC3` | `VLAN 40` | `Fa0/2` | `Gig0/0.40` | `192.168.40.1` | `255.255.255.0` | `VLAN40_POOL` |
+| **`Router2` (BR2)** | `Switch2` | `PC4` | `VLAN 50` | `Fa0/1` | `Gig0/0.50` | `192.168.50.1` | `255.255.255.0` | `VLAN50_POOL` |
+| **`Router2` (BR2)** | `Switch2` | `PC5` | `VLAN 60` | `Fa0/2` | `Gig0/0.60` | `192.168.60.1` | `255.255.255.0` | `VLAN60_POOL` |
+| **`Router3` (BR3)** | `Switch3` | `PC6` | `VLAN 70` | `Fa0/1` | `Gig0/0.70` | `192.168.70.1` | `255.255.255.0` | `VLAN70_POOL` |
+| **`Router3` (BR3)** | `Switch3` | `PC7` | `VLAN 80` | `Fa0/2` | `Gig0/0.80` | `192.168.80.1` | `255.255.255.0` | `VLAN80_POOL` |
+
+---
+
+## ⚙️ Key Configurations
+
+### 1. Access Switches (`Switch0` – `Switch3`)
+*(Example for `Switch0` - VLAN 10 & 20; repeat with respective VLANs `30/40`, `50/60`, and `70/80` on `Switch1`–`Switch3`)*
+```cisco
+vlan 10
+ name DEPT10
+vlan 20
+ name DEPT20
+exit
+
+interface fa0/1
+ switchport mode access
+ switchport access vlan 10
+interface fa0/2
+ switchport mode access
+ switchport access vlan 20
+exit
+
+interface gigabitEthernet 0/1
+ switchport mode trunk
+end
+write memory
+```
+
+### 2. Hub Core Router (`Router0`) – Sub-Interfaces, WAN Links, DHCP, OSPF & SSH
+```cisco
+enable
+configure terminal
+hostname R0-HUB
+
+! LAN Sub-Interfaces
+interface gigabitEthernet 0/0
+ no shutdown
+exit
+interface gigabitEthernet 0/0.10
+ encapsulation dot1Q 10
+ ip address 192.168.10.1 255.255.255.0
+interface gigabitEthernet 0/0.20
+ encapsulation dot1Q 20
+ ip address 192.168.20.1 255.255.255.0
+exit
+
+! WAN Links to Spokes
+interface gigabitEthernet 0/1
+ ip address 10.0.0.1 255.255.255.252
+ no shutdown
+interface gigabitEthernet 0/2
+ ip address 10.0.0.5 255.255.255.252
+ no shutdown
+interface serial 0/3/0
+ ip address 10.0.0.9 255.255.255.252
+ clock rate 64000
+ no shutdown
+exit
+
+! DHCP Pools
+ip dhcp excluded-address 192.168.10.1 192.168.10.5
+ip dhcp pool VLAN10_POOL
+ network 192.168.10.0 255.255.255.0
+ default-router 192.168.10.1
+
+ip dhcp excluded-address 192.168.20.1 192.168.20.5
+ip dhcp pool VLAN20_POOL
+ network 192.168.20.0 255.255.255.0
+ default-router 192.168.20.1
+exit
+
+! OSPF Dynamic Routing
+router ospf 1
+ network 192.168.10.0 0.0.0.255 area 0
+ network 192.168.20.0 0.0.0.255 area 0
+ network 10.0.0.0 0.0.0.3 area 0
+ network 10.0.0.4 0.0.0.3 area 0
+ network 10.0.0.8 0.0.0.3 area 0
+exit
+
+! SSHv2 Configuration
+enable secret Admin@2026
+ip domain-name zonkhmer.org
+username admin secret Ssh@2026
+crypto key generate rsa
+! Modulus: 1024
+ip ssh version 2
+
+line vty 0 4
+ transport input ssh
+ login local
+end
+write memory
+```
+
+### 3. Spoke Branch 1 (`Router1`) – Sub-Interfaces, DHCP, OSPF & SSH
+```cisco
+enable
+configure terminal
+hostname R1-BR1
+
+interface gigabitEthernet 0/0
+ no shutdown
+exit
+interface gigabitEthernet 0/0.30
+ encapsulation dot1Q 30
+ ip address 192.168.30.1 255.255.255.0
+interface gigabitEthernet 0/0.40
+ encapsulation dot1Q 40
+ ip address 192.168.40.1 255.255.255.0
+exit
+
+interface gigabitEthernet 0/1
+ ip address 10.0.0.2 255.255.255.252
+ no shutdown
+exit
+
+ip dhcp excluded-address 192.168.30.1 192.168.30.5
+ip dhcp pool VLAN30_POOL
+ network 192.168.30.0 255.255.255.0
+ default-router 192.168.30.1
+
+ip dhcp excluded-address 192.168.40.1 192.168.40.5
+ip dhcp pool VLAN40_POOL
+ network 192.168.40.0 255.255.255.0
+ default-router 192.168.40.1
+exit
+
+router ospf 1
+ network 192.168.30.0 0.0.0.255 area 0
+ network 192.168.40.0 0.0.0.255 area 0
+ network 10.0.0.0 0.0.0.3 area 0
+exit
+
+enable secret Admin@2026
+ip domain-name zonkhmer.org
+username admin secret Ssh@2026
+crypto key generate rsa
+! Modulus: 1024
+ip ssh version 2
+
+line vty 0 4
+ transport input ssh
+ login local
+end
+write memory
+```
+
+### 4. Spoke Branch 2 (`Router2`) – Sub-Interfaces, DHCP, OSPF & SSH
+```cisco
+enable
+configure terminal
+hostname R2-BR2
+
+interface gigabitEthernet 0/0
+ no shutdown
+exit
+interface gigabitEthernet 0/0.50
+ encapsulation dot1Q 50
+ ip address 192.168.50.1 255.255.255.0
+interface gigabitEthernet 0/0.60
+ encapsulation dot1Q 60
+ ip address 192.168.60.1 255.255.255.0
+exit
+
+interface gigabitEthernet 0/1
+ ip address 10.0.0.6 255.255.255.252
+ no shutdown
+exit
+
+ip dhcp excluded-address 192.168.50.1 192.168.50.5
+ip dhcp pool VLAN50_POOL
+ network 192.168.50.0 255.255.255.0
+ default-router 192.168.50.1
+
+ip dhcp excluded-address 192.168.60.1 192.168.60.5
+ip dhcp pool VLAN60_POOL
+ network 192.168.60.0 255.255.255.0
+ default-router 192.168.60.1
+exit
+
+router ospf 1
+ network 192.168.50.0 0.0.0.255 area 0
+ network 192.168.60.0 0.0.0.255 area 0
+ network 10.0.0.4 0.0.0.3 area 0
+exit
+
+enable secret Admin@2026
+ip domain-name zonkhmer.org
+username admin secret Ssh@2026
+crypto key generate rsa
+! Modulus: 1024
+ip ssh version 2
+
+line vty 0 4
+ transport input ssh
+ login local
+end
+write memory
+```
+
+### 5. Spoke Branch 3 (`Router3`) – Sub-Interfaces, Serial WAN, DHCP, OSPF & SSH
+```cisco
+enable
+configure terminal
+hostname R3-BR3
+
+interface gigabitEthernet 0/0
+ no shutdown
+exit
+interface gigabitEthernet 0/0.70
+ encapsulation dot1Q 70
+ ip address 192.168.70.1 255.255.255.0
+interface gigabitEthernet 0/0.80
+ encapsulation dot1Q 80
+ ip address 192.168.80.1 255.255.255.0
+exit
+
+interface serial 0/3/0
+ ip address 10.0.0.10 255.255.255.252
+ no shutdown
+exit
+
+ip dhcp excluded-address 192.168.70.1 192.168.70.5
+ip dhcp pool VLAN70_POOL
+ network 192.168.70.0 255.255.255.0
+ default-router 192.168.70.1
+
+ip dhcp excluded-address 192.168.80.1 192.168.80.5
+ip dhcp pool VLAN80_POOL
+ network 192.168.80.0 255.255.255.0
+ default-router 192.168.80.1
+exit
+
+router ospf 1
+ network 192.168.70.0 0.0.0.255 area 0
+ network 192.168.80.0 0.0.0.255 area 0
+ network 10.0.0.8 0.0.0.3 area 0
+exit
+
+enable secret Admin@2026
+ip domain-name zonkhmer.org
+username admin secret Ssh@2026
+crypto key generate rsa
+! Modulus: 1024
+ip ssh version 2
+
+line vty 0 4
+ transport input ssh
+ login local
+end
+write memory
+```
+# Practice Lab 8: VLAN Security & ACL Filtering with OSPF, DHCP, and Restricted SSH
+
+## 📌 Overview
+This lab demonstrates enterprise network segmentation and Layer 3 security policies using **Cisco Packet Tracer**. It connects a Headquarters router (`Router0` - Cisco 2911) and a Branch router (`Router1` - Cisco ISR4321) running **OSPF Dynamic Routing (Area 0)**, **802.1Q Inter-VLAN Routing**, and multi-pool **DHCP**. Security is enforced using **Extended Access Control Lists (ACLs)** to isolate Guest traffic from sensitive HR/Finance subnets and **Standard ACLs (`access-class`)** to restrict **SSHv2** remote management exclusively to the IT department.
+
+---
+
+## 🛠️ Network Topology & Devices
+* **1x Headquarters Core Router (`Router0` - Cisco 2911)**: Performs `802.1Q` Inter-VLAN routing (`VLAN 10, 20, 30`), multi-pool DHCP, OSPF Area 0, Extended ACL traffic filtering, and restricted SSHv2.
+* **1x Branch Router (`Router1` - Cisco ISR4321)**: Manages `VLAN 40 (FINANCE)` via `Gig0/0/0.40`, DHCP pool, OSPF Area 0, and SSHv2.
+* **2x Cisco 2960 Access Switches (`Switch0` & `Switch1`)**: Segment hosts into department VLANs and uplink to their respective routers via `802.1Q` Trunk links.
+* **4x End Devices (`PC0` – `PC3`)**: Dynamically configured via DHCP across four isolated VLAN subnets.
+
+### 🖼️ Topology Diagram
+<img width="1917" height="1078" alt="Screenshot 2026-12-30 070108" src="https://github.com/user-attachments/assets/04cfb45d-1233-42cb-8e5a-62165e40c81a" />
+
+---
+
+## 📊 IP Addressing, VLAN & Security Policy Table
+
+| Branch / Link | Host | Department | VLAN ID | Switch Port | Router Interface | Gateway / IP | Subnet Mask | Security / ACL Policy |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Inter-Router Link** | `R0 ↔ R1` | WAN Link | — | — | `Gig0/1 ↔ Gig0/0/1` | `10.0.0.1` / `.2` | `255.255.255.252` | OSPF Area 0 |
+| **HQ (`Router0`)** | `PC0` | **IT** | `VLAN 10` | `Fa0/1` | `Gig0/0.10` | `192.168.10.1` | `255.255.255.0` | Full access + Permitted for SSH |
+| **HQ (`Router0`)** | `PC1` | **HR** | `VLAN 20` | `Fa0/2` | `Gig0/0.20` | `192.168.20.1` | `255.255.255.0` | Full LAN/WAN access (SSH Denied) |
+| **HQ (`Router0`)** | `PC2` | **GUEST** | `VLAN 30` | `Fa0/3` | `Gig0/0.30` | `192.168.30.1` | `255.255.255.0` | Blocked from HR (`.20.0`) & Finance (`.40.0`) |
+| **Branch (`Router1`)** | `PC3` | **FINANCE** | `VLAN 40` | `Fa0/1` | `Gig0/0/0.40` | `192.168.40.1` | `255.255.255.0` | Isolated from Guest VLAN 30 |
+
+---
+
+## ⚙️ Key Configurations
+
+### 1. HQ Switch (`Switch0`) – VLAN 10, 20, 30 & Trunk
+```cisco
+vlan 10
+ name IT
+vlan 20
+ name HR
+vlan 30
+ name GUEST
+exit
+
+interface fa0/1
+ switchport mode access
+ switchport access vlan 10
+interface fa0/2
+ switchport mode access
+ switchport access vlan 20
+interface fa0/3
+ switchport mode access
+ switchport access vlan 30
+exit
+
+interface gigabitEthernet 0/1
+ switchport mode trunk
+end
+write memory
+```
+
+### 2. Branch Switch (`Switch1`) – VLAN 40 & Trunk
+```cisco
+vlan 40
+ name FINANCE
+exit
+
+interface fa0/1
+ switchport mode access
+ switchport access vlan 40
+exit
+
+interface gigabitEthernet 0/1
+ switchport mode trunk
+end
+write memory
+```
+
+### 3. HQ Router (`Router0` - 2911) – Sub-Interfaces, DHCP, OSPF, ACLs & Restricted SSH
+```cisco
+enable
+configure terminal
+hostname R0-HQ
+
+! Enable Physical LAN Interface & Configure Sub-Interfaces
+interface gigabitEthernet 0/0
+ no shutdown
+exit
+
+interface gigabitEthernet 0/0.10
+ encapsulation dot1Q 10
+ ip address 192.168.10.1 255.255.255.0
+interface gigabitEthernet 0/0.20
+ encapsulation dot1Q 20
+ ip address 192.168.20.1 255.255.255.0
+interface gigabitEthernet 0/0.30
+ encapsulation dot1Q 30
+ ip address 192.168.30.1 255.255.255.0
+exit
+
+! Configure Inter-Router Link
+interface gigabitEthernet 0/1
+ ip address 10.0.0.1 255.255.255.252
+ no shutdown
+exit
+
+! Configure DHCP Pools
+ip dhcp excluded-address 192.168.10.1 192.168.10.5
+ip dhcp pool VLAN10_POOL
+ network 192.168.10.0 255.255.255.0
+ default-router 192.168.10.1
+
+ip dhcp excluded-address 192.168.20.1 192.168.20.5
+ip dhcp pool VLAN20_POOL
+ network 192.168.20.0 255.255.255.0
+ default-router 192.168.20.1
+
+ip dhcp excluded-address 192.168.30.1 192.168.30.5
+ip dhcp pool VLAN30_POOL
+ network 192.168.30.0 255.255.255.0
+ default-router 192.168.30.1
+exit
+
+! Configure OSPF Dynamic Routing
+router ospf 1
+ network 192.168.10.0 0.0.0.255 area 0
+ network 192.168.20.0 0.0.0.255 area 0
+ network 192.168.30.0 0.0.0.255 area 0
+ network 10.0.0.0 0.0.0.3 area 0
+exit
+
+! Configure Extended ACL to Isolate Guest VLAN 30
+ip access-list extended GUEST_FILTER
+ deny ip 192.168.30.0 0.0.0.255 192.168.20.0 0.0.0.255
+ deny ip 192.168.30.0 0.0.0.255 192.168.40.0 0.0.0.255
+ permit ip any any
+exit
+
+interface gigabitEthernet 0/0.30
+ ip access-group GUEST_FILTER in
+exit
+
+! Configure SSHv2 Restricted Only to IT Subnet (VLAN 10)
+enable secret Admin@2026
+ip domain-name zonkhmer.org
+username admin secret Ssh@2026
+crypto key generate rsa
+! Modulus: 1024
+ip ssh version 2
+
+access-list 10 permit 192.168.10.0 0.0.0.255
+line vty 0 4
+ access-class 10 in
+ transport input ssh
+ login local
+end
+write memory
+```
+
+### 4. Branch Router (`Router1` - ISR4321) – Sub-Interface, DHCP, OSPF & SSH
+```cisco
+enable
+configure terminal
+hostname R1-BRANCH
+
+! Enable Physical LAN Interface & Configure Sub-Interface
+interface gigabitEthernet 0/0/0
+ no shutdown
+exit
+
+interface gigabitEthernet 0/0/0.40
+ encapsulation dot1Q 40
+ ip address 192.168.40.1 255.255.255.0
+exit
+
+! Configure Inter-Router Link
+interface gigabitEthernet 0/0/1
+ ip address 10.0.0.2 255.255.255.252
+ no shutdown
+exit
+
+! Configure DHCP Pool
+ip dhcp excluded-address 192.168.40.1 192.168.40.5
+ip dhcp pool VLAN40_POOL
+ network 192.168.40.0 255.255.255.0
+ default-router 192.168.40.1
+exit
+
+! Configure OSPF Dynamic Routing
+router ospf 1
+ network 192.168.40.0 0.0.0.255 area 0
+ network 10.0.0.0 0.0.0.3 area 0
+exit
+
+! Configure SSHv2
+enable secret Admin@2026
+ip domain-name zonkhmer.org
+username admin secret Ssh@2026
+crypto key generate rsa
+! Modulus: 1024
+ip ssh version 2
+
+line vty 0 4
+ transport input ssh
+ login local
+end
+write memory
+```
+# Practice Lab 9: Large-Scale Multi-Branch Enterprise Network (4 Routers, 5 Switches, 15 VLANs, OSPF, DHCP & SSH)
+
+## 📌 Overview
+This lab demonstrates a full-scale enterprise network infrastructure built in **Cisco Packet Tracer**. A central Headquarters router (`Router0`) connects three remote branch offices (`Router1`, `Router2`, and `Router3`) via Ethernet Cross-Over and Serial WAN links running **OSPF Dynamic Routing (Area 0)**. Across **5 access/distribution switches**, **11 client workstations**, and **5 dedicated servers**, the network implements **15 isolated VLANs (`VLAN 10` – `VLAN 150`)**, **802.1Q Inter-VLAN Routing**, multi-pool **DHCP**, and **SSHv2** remote administration.
+
+---
+
+## 🛠️ Network Topology & Devices
+* **1x Hub Core Router (`Router0` - Cisco 2911 + `HWIC-2T`)**: Central network hub managing `VLAN 10`–`40`, DHCP pools, OSPF Area 0, and SSHv2.
+* **3x Branch Routers (`Router1`, `Router2`, `Router3` - Cisco 2911)**: Remote branch routers (`Router3` equipped with `HWIC-2T` for Serial WAN connectivity) managing `VLAN 50`–`150`, DHCP pools, OSPF Area 0, and SSHv2.
+* **5x Cisco 2960 Switches (`Switch0` – `Switch4`)**: Segment workstations and servers into 15 department/server VLANs, including cascaded inter-switch Trunk links (`Switch1 ↔ Switch2` and `Switch3 ↔ Switch4`).
+* **11x Client Workstations (`PC0` – `PC10`)**: Dynamically configured via DHCP across 11 user VLANs.
+* **5x Enterprise Servers (`Server1` – `Server5`)**: Deployed with static IPv4 addresses across dedicated server VLANs (`VLAN 120`–`150`).
+
+### 🖼️ Topology Diagram
+<img width="1917" height="1078" alt="Screenshot 2026-12-30 073446" src="https://github.com/user-attachments/assets/3fdd9fde-d45d-4368-a921-fea20f452fb7" />
+
+---
+
+## 📊 IP Addressing, VLAN & OSPF Table
+
+### 1. WAN Inter-Router Links (`OSPF Area 0`)
+
+| Link | Hub Interface (`Router0`) | Hub IP | Branch Interface | Branch IP | Subnet Mask | Link Type |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`Router0 ↔ Router1`** | `Gig0/1` | `10.0.0.1` | `R1 (Gig0/1)` | `10.0.0.2` | `255.255.255.252` | Ethernet Cross-Over |
+| **`Router0 ↔ Router2`** | `Gig0/2` | `10.0.0.5` | `R2 (Gig0/1)` | `10.0.0.6` | `255.255.255.252` | Ethernet Cross-Over |
+| **`Router0 ↔ Router3`** | `Serial0/3/0` | `10.0.0.9` | `R3 (Serial0/3/0)` | `10.0.0.10` | `255.255.255.252` | Serial WAN (`HWIC-2T`) |
+
+### 2. LAN VLANs, DHCP Pools & Static Servers
+
+| Router | Switch & Port | Host / Server | VLAN ID | Sub-Interface | Gateway IP | Host / Server IP | Addressing |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`Router0`** | `Switch0 (Fa0/1)` | `PC0` | `VLAN 10` | `Gig0/0.10` | `192.168.10.1` | Dynamic | `VLAN10_POOL` |
+| **`Router0`** | `Switch0 (Fa0/2)` | `PC1` | `VLAN 20` | `Gig0/0.20` | `192.168.20.1` | Dynamic | `VLAN20_POOL` |
+| **`Router0`** | `Switch0 (Fa0/3)` | `PC2` | `VLAN 30` | `Gig0/0.30` | `192.168.30.1` | Dynamic | `VLAN30_POOL` |
+| **`Router0`** | `Switch0 (Fa0/4)` | `PC3` | `VLAN 40` | `Gig0/0.40` | `192.168.40.1` | Dynamic | `VLAN40_POOL` |
+| **`Router1`** | `Switch1 (Fa0/1)` | `PC10` | `VLAN 50` | `Gig0/0.50` | `192.168.50.1` | Dynamic | `VLAN50_POOL` |
+| **`Router1`** | `Switch1 (Fa0/2)` | `Server1` | `VLAN 120` | `Gig0/0.120` | `192.168.120.1` | `192.168.120.10` | Static (DNS) |
+| **`Router1`** | `Switch2 (Fa0/1)` | `PC4` | `VLAN 60` | `Gig0/0.60` | `192.168.60.1` | Dynamic | `VLAN60_POOL` |
+| **`Router1`** | `Switch2 (Fa0/2)` | `PC5` | `VLAN 70` | `Gig0/0.70` | `192.168.70.1` | Dynamic | `VLAN70_POOL` |
+| **`Router1`** | `Switch2 (Fa0/3)` | `PC6` | `VLAN 80` | `Gig0/0.80` | `192.168.80.1` | Dynamic | `VLAN80_POOL` |
+| **`Router1`** | `Switch2 (Fa0/4)` | `PC7` | `VLAN 90` | `Gig0/0.90` | `192.168.90.1` | Dynamic | `VLAN90_POOL` |
+| **`Router2`** | `Switch3 (Fa0/1)` | `PC8` | `VLAN 100` | `Gig0/0.100` | `192.168.100.1` | Dynamic | `VLAN100_POOL` |
+| **`Router2`** | `Switch3 (Fa0/2-3)` | `Server2`, `Server3` | `VLAN 130` | `Gig0/0.130` | `192.168.130.1` | `.130.10`, `.130.20` | Static (Web) |
+| **`Router2`** | `Switch4 (Fa0/1)` | `PC9` | `VLAN 110` | `Gig0/0.110` | `192.168.110.1` | Dynamic | `VLAN110_POOL` |
+| **`Router2`** | `Switch4 (Fa0/2)` | `Server4` | `VLAN 140` | `Gig0/0.140` | `192.168.140.1` | `192.168.140.10` | Static (App) |
+| **`Router3`** | `Switch4 (Fa0/3)` | `Server5` | `VLAN 150` | `Gig0/0.150` | `192.168.150.1` | `192.168.150.10` | Static (Backup) |
+
+---
+
+## ⚙️ Key Configurations
+
+### 1. Switches (`Switch0` – `Switch4`) – VLANs, Access Ports & Trunks
+```cisco
+! Example: Switch1 (Cascaded to Switch2 via Gig0/2 and Uplinked to Router1 via Gig0/1)
+vlan 50,60,70,80,90,120
+exit
+
+interface fa0/1
+ switchport mode access
+ switchport access vlan 50
+interface fa0/2
+ switchport mode access
+ switchport access vlan 120
+exit
+
+interface range gigabitEthernet 0/1 - 2
+ switchport mode trunk
+end
+write memory
+```
+*(Repeat corresponding VLAN creation, Access port assignments, and `switchport mode trunk` uplinks across `Switch0`, `Switch2`, `Switch3`, and `Switch4`.)*
+
+### 2. Hub Core Router (`Router0`) – Sub-Interfaces, WAN Links, DHCP, OSPF & SSH
+```cisco
+enable
+configure terminal
+hostname R0-HUB
+
+! LAN Sub-Interfaces (VLAN 10 - 40)
+interface gigabitEthernet 0/0
+ no shutdown
+exit
+interface gigabitEthernet 0/0.10
+ encapsulation dot1Q 10
+ ip address 192.168.10.1 255.255.255.0
+interface gigabitEthernet 0/0.20
+ encapsulation dot1Q 20
+ ip address 192.168.20.1 255.255.255.0
+interface gigabitEthernet 0/0.30
+ encapsulation dot1Q 30
+ ip address 192.168.30.1 255.255.255.0
+interface gigabitEthernet 0/0.40
+ encapsulation dot1Q 40
+ ip address 192.168.40.1 255.255.255.0
+exit
+
+! WAN Inter-Router Links
+interface gigabitEthernet 0/1
+ ip address 10.0.0.1 255.255.255.252
+ no shutdown
+interface gigabitEthernet 0/2
+ ip address 10.0.0.5 255.255.255.252
+ no shutdown
+interface serial 0/3/0
+ ip address 10.0.0.9 255.255.255.252
+ clock rate 64000
+ no shutdown
+exit
+
+! DHCP Pools
+ip dhcp excluded-address 192.168.10.1 192.168.10.5
+ip dhcp pool VLAN10_POOL
+ network 192.168.10.0 255.255.255.0
+ default-router 192.168.10.1
+
+ip dhcp excluded-address 192.168.20.1 192.168.20.5
+ip dhcp pool VLAN20_POOL
+ network 192.168.20.0 255.255.255.0
+ default-router 192.168.20.1
+
+ip dhcp excluded-address 192.168.30.1 192.168.30.5
+ip dhcp pool VLAN30_POOL
+ network 192.168.30.0 255.255.255.0
+ default-router 192.168.30.1
+
+ip dhcp excluded-address 192.168.40.1 192.168.40.5
+ip dhcp pool VLAN40_POOL
+ network 192.168.40.0 255.255.255.0
+ default-router 192.168.40.1
+exit
+
+! OSPF Dynamic Routing
+router ospf 1
+ network 192.168.10.0 0.0.0.255 area 0
+ network 192.168.20.0 0.0.0.255 area 0
+ network 192.168.30.0 0.0.0.255 area 0
+ network 192.168.40.0 0.0.0.255 area 0
+ network 10.0.0.0 0.0.0.3 area 0
+ network 10.0.0.4 0.0.0.3 area 0
+ network 10.0.0.8 0.0.0.3 area 0
+exit
+
+! SSHv2 Configuration
+enable secret Admin@2026
+ip domain-name zonkhmer.org
+username admin secret Ssh@2026
+crypto key generate rsa
+! Modulus: 1024
+ip ssh version 2
+
+line vty 0 4
+ transport input ssh
+ login local
+end
+write memory
+```
+
+### 3. Branch Routers (`Router1`, `Router2`, `Router3`) – Sub-Interfaces, DHCP, OSPF & SSH
+```cisco
+! Example: Router1 (Manages VLAN 50, 60, 70, 80, 90, 120)
+enable
+configure terminal
+hostname R1-BRANCH1
+
+interface gigabitEthernet 0/0
+ no shutdown
+exit
+interface gigabitEthernet 0/0.50
+ encapsulation dot1Q 50
+ ip address 192.168.50.1 255.255.255.0
+interface gigabitEthernet 0/0.60
+ encapsulation dot1Q 60
+ ip address 192.168.60.1 255.255.255.0
+interface gigabitEthernet 0/0.70
+ encapsulation dot1Q 70
+ ip address 192.168.70.1 255.255.255.0
+interface gigabitEthernet 0/0.80
+ encapsulation dot1Q 80
+ ip address 192.168.80.1 255.255.255.0
+interface gigabitEthernet 0/0.90
+ encapsulation dot1Q 90
+ ip address 192.168.90.1 255.255.255.0
+interface gigabitEthernet 0/0.120
+ encapsulation dot1Q 120
+ ip address 192.168.120.1 255.255.255.0
+exit
+
+interface gigabitEthernet 0/1
+ ip address 10.0.0.2 255.255.255.252
+ no shutdown
+exit
+
+! Configure DHCP Pools for VLAN 50, 60, 70, 80, 90 (and VLAN 100/110 on Router2)
+! Enable OSPF Area 0 for all connected VLAN subnets and WAN links
+! Enable SSHv2 (ip domain-name, username, crypto key generate rsa 1024, line vty 0 4)
+end
+write memory
+```
