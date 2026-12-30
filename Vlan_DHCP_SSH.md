@@ -1806,3 +1806,175 @@ exit
 end
 write memory
 ```
+# Practice Lab 10: Ultimate Multi-Site Enterprise Capstone Network (5 Routers, 6 Switches, 13 VLANs, OSPF, DHCP Relay, ACL & SSH)
+
+## 📌 Overview
+This capstone lab represents the culmination of a 10-part enterprise networking series built in **Cisco Packet Tracer**. It integrates **5 Cisco 2911 Routers** interconnected via Ethernet Cross-Over and Serial WAN (`HWIC-2T`) links running **OSPF Dynamic Routing (Area 0)**. Across **6 switches**, **12 client workstations**, and **3 enterprise servers** (`DHCP`, `DNS`, and `Web`), the architecture implements **13 isolated VLANs (`VLAN 10` – `VLAN 120` & `VLAN 99`)**, **802.1Q Inter-VLAN Routing**, **Centralized DHCP Relay (`ip helper-address`)**, **Extended ACL traffic filtering**, and **Restricted SSHv2** remote management.
+
+---
+
+## 🛠️ Network Topology & Devices
+* **5x Cisco 2911 Enterprise Routers (`Router0` – `Router4`)**: Interconnected in series via `/30` Ethernet and Serial WAN (`HWIC-2T`) links running **OSPF Area 0**, handling `802.1Q` Inter-VLAN routing, DHCP Relay (`ip helper-address`), ACL security policies, and restricted SSHv2.
+* **6x Cisco 2960 Switches (`Switch0` – `Switch5`)**: Segment workstations and servers into 13 VLANs, including an inter-switch Trunk link (`Switch1 ↔ Switch2`).
+* **3x Enterprise Servers (`Server0` – `Server2` in `VLAN 99`)**:
+  * `Server0` (`192.168.99.10`): Centralized DHCP Server hosting 12 VLAN scopes.
+  * `Server1` (`192.168.99.20`): Enterprise DNS Server (`zonkhmer.org`).
+  * `Server2` (`192.168.99.30`): Enterprise HTTP Web Server.
+* **12x Client Workstations (`PC0` – `PC11`)**: Dynamically configured via Centralized DHCP Relay across 12 department VLANs.
+
+### 🖼️ Topology Diagram
+<img width="1917" height="1078" alt="Screenshot 2026-12-30 081716" src="https://github.com/user-attachments/assets/40408e15-5fcd-4268-9f81-20dbb157c671" />
+
+---
+
+## 📊 IP Addressing, VLAN & OSPF Table
+
+### 1. WAN Inter-Router Links (`OSPF Area 0`)
+
+| Link | Router A Interface | IP Address | Router B Interface | IP Address | Subnet Mask | Link Type |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`Router0 ↔ Router1`** | `R0 (Gig0/1)` | `10.0.0.1` | `R1 (Gig0/1)` | `10.0.0.2` | `255.255.255.252` | Ethernet Cross-Over |
+| **`Router1 ↔ Router2`** | `R1 (Gig0/2)` | `10.0.0.5` | `R2 (Gig0/1)` | `10.0.0.6` | `255.255.255.252` | Ethernet Cross-Over |
+| **`Router2 ↔ Router3`** | `R2 (Serial0/3/0)` | `10.0.0.9` | `R3 (Serial0/3/0)` | `10.0.0.10` | `255.255.255.252` | Serial WAN (`HWIC-2T`) |
+| **`Router3 ↔ Router4`** | `R3 (Serial0/3/1)` | `10.0.0.13` | `R4 (Serial0/3/0)` | `10.0.0.14` | `255.255.255.252` | Serial WAN (`HWIC-2T`) |
+
+### 2. LAN VLANs, Servers & DHCP Relay Scopes
+
+| Router | Switch & Port | Host / Server | VLAN ID | Sub-Interface | Gateway IP (`/24`) | Host / Server IP | Role / Security Policy |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`Router0`** | `Switch0 (Fa0/1)` | `PC0` (IT) | `VLAN 10` | `Gig0/0.10` | `192.168.10.1` | Dynamic (Relay) | Full Access + SSH Permitted |
+| **`Router0`** | `Switch0 (Fa0/2)` | `PC1` (HR) | `VLAN 20` | `Gig0/0.20` | `192.168.20.1` | Dynamic (Relay) | LAN/WAN Access (SSH Denied) |
+| **`Router0`** | `Switch0 (Fa0/3)` | `PC2` (GUEST) | `VLAN 30` | `Gig0/0.30` | `192.168.30.1` | Dynamic (Relay) | Blocked from HR & Servers (ACL) |
+| **`Router0`** | `Switch0 (Fa0/4)` | `PC3` (SALE) | `VLAN 40` | `Gig0/0.40` | `192.168.40.1` | Dynamic (Relay) | Standard Departmental Access |
+| **`Router1`** | `Switch1 (Fa0/1-3)` | `Server0`–`Server2` | `VLAN 99` | `Gig0/0.99` | `192.168.99.1` | `.99.10`, `.20`, `.30` | DHCP, DNS & Web Servers |
+| **`Router1`** | `Switch2 (Fa0/1)` | `PC4` | `VLAN 50` | `Gig0/0.50` | `192.168.50.1` | Dynamic (Relay) | DHCP Relay ➔ `192.168.99.10` |
+| **`Router1`** | `Switch2 (Fa0/2)` | `PC5` | `VLAN 60` | `Gig0/0.60` | `192.168.60.1` | Dynamic (Relay) | DHCP Relay ➔ `192.168.99.10` |
+| **`Router2`** | `Switch3 (Fa0/1)` | `PC6` | `VLAN 70` | `Gig0/0.70` | `192.168.70.1` | Dynamic (Relay) | DHCP Relay ➔ `192.168.99.10` |
+| **`Router2`** | `Switch3 (Fa0/2)` | `PC7` | `VLAN 80` | `Gig0/0.80` | `192.168.80.1` | Dynamic (Relay) | DHCP Relay ➔ `192.168.99.10` |
+| **`Router3`** | `Switch4 (Fa0/1)` | `PC8` | `VLAN 90` | `Gig0/0.90` | `192.168.90.1` | Dynamic (Relay) | DHCP Relay ➔ `192.168.99.10` |
+| **`Router3`** | `Switch4 (Fa0/2)` | `PC9` | `VLAN 100` | `Gig0/0.100` | `192.168.100.1` | Dynamic (Relay) | DHCP Relay ➔ `192.168.99.10` |
+| **`Router4`** | `Switch5 (Fa0/1)` | `PC10` | `VLAN 110` | `Gig0/0.110` | `192.168.110.1` | Dynamic (Relay) | DHCP Relay ➔ `192.168.99.10` |
+| **`Router4`** | `Switch5 (Fa0/2)` | `PC11` | `VLAN 120` | `Gig0/0.120` | `192.168.120.1` | Dynamic (Relay) | DHCP Relay ➔ `192.168.99.10` |
+
+---
+
+## ⚙️ Key Configurations
+
+### 1. Enterprise Servers (`VLAN 99` – `Switch1`)
+* **`Server0` (`DHCP`)**: Static IP `192.168.99.10` /24, GW `192.168.99.1` — Configured with 12 DHCP scopes (`VLAN 10`–`80` & `90`–`120`), Start IP `.10`, DNS Server `192.168.99.20`.
+* **`Server1` (`DNS`)**: Static IP `192.168.99.20` /24, GW `192.168.99.1` — DNS `A` Record: `zonkhmer.org` ➔ `192.168.99.30`.
+* **`Server2` (`WEB`)**: Static IP `192.168.99.30` /24, GW `192.168.99.1` — HTTP Service enabled.
+
+### 2. Core Router (`Router0`) – Sub-Interfaces, DHCP Relay, OSPF, ACL & Restricted SSH
+```cisco
+enable
+configure terminal
+hostname R0-HQ
+
+! LAN Sub-Interfaces with DHCP Relay
+interface gigabitEthernet 0/0
+ no shutdown
+exit
+interface gigabitEthernet 0/0.10
+ encapsulation dot1Q 10
+ ip address 192.168.10.1 255.255.255.0
+ ip helper-address 192.168.99.10
+interface gigabitEthernet 0/0.20
+ encapsulation dot1Q 20
+ ip address 192.168.20.1 255.255.255.0
+ ip helper-address 192.168.99.10
+interface gigabitEthernet 0/0.30
+ encapsulation dot1Q 30
+ ip address 192.168.30.1 255.255.255.0
+ ip helper-address 192.168.99.10
+interface gigabitEthernet 0/0.40
+ encapsulation dot1Q 40
+ ip address 192.168.40.1 255.255.255.0
+ ip helper-address 192.168.99.10
+exit
+
+! WAN Interface
+interface gigabitEthernet 0/1
+ ip address 10.0.0.1 255.255.255.252
+ no shutdown
+exit
+
+! OSPF Dynamic Routing
+router ospf 1
+ network 192.168.10.0 0.0.0.255 area 0
+ network 192.168.20.0 0.0.0.255 area 0
+ network 192.168.30.0 0.0.0.255 area 0
+ network 192.168.40.0 0.0.0.255 area 0
+ network 10.0.0.0 0.0.0.3 area 0
+exit
+
+! Extended ACL to Isolate Guest VLAN 30 from HR & Servers
+ip access-list extended GUEST_FILTER
+ deny ip 192.168.30.0 0.0.0.255 192.168.20.0 0.0.0.255
+ deny ip 192.168.30.0 0.0.0.255 192.168.99.0 0.0.0.255
+ permit ip any any
+exit
+interface gigabitEthernet 0/0.30
+ ip access-group GUEST_FILTER in
+exit
+
+! SSHv2 Restricted Only to IT Subnet (VLAN 10)
+enable secret Admin@2026
+ip domain-name zonkhmer.org
+username admin secret Ssh@2026
+crypto key generate rsa
+! Modulus: 1024
+ip ssh version 2
+
+access-list 10 permit 192.168.10.0 0.0.0.255
+line vty 0 4
+ access-class 10 in
+ transport input ssh
+ login local
+end
+write memory
+```
+
+### 3. Server & Branch Routers (`Router1` – `Router4`) – Relay, OSPF & Restricted SSH
+```cisco
+! Example: Router1 (Manages VLAN 99 Servers + VLAN 50 & VLAN 60 via Switch1/Switch2 Trunk)
+enable
+configure terminal
+hostname R1-SERVERS
+
+interface gigabitEthernet 0/0
+ no shutdown
+exit
+interface gigabitEthernet 0/0.99
+ encapsulation dot1Q 99
+ ip address 192.168.99.1 255.255.255.0
+interface gigabitEthernet 0/0.50
+ encapsulation dot1Q 50
+ ip address 192.168.50.1 255.255.255.0
+ ip helper-address 192.168.99.10
+interface gigabitEthernet 0/0.60
+ encapsulation dot1Q 60
+ ip address 192.168.60.1 255.255.255.0
+ ip helper-address 192.168.99.10
+exit
+
+interface gigabitEthernet 0/1
+ ip address 10.0.0.2 255.255.255.252
+ no shutdown
+interface gigabitEthernet 0/2
+ ip address 10.0.0.5 255.255.255.252
+ no shutdown
+exit
+
+router ospf 1
+ network 192.168.99.0 0.0.0.255 area 0
+ network 192.168.50.0 0.0.0.255 area 0
+ network 192.168.60.0 0.0.0.255 area 0
+ network 10.0.0.0 0.0.0.3 area 0
+ network 10.0.0.4 0.0.0.3 area 0
+exit
+
+! Repeat Sub-Interfaces with "ip helper-address 192.168.99.10", OSPF Area 0, and Restricted SSHv2 (access-class 10) across Router2, Router3, and Router4.
+end
+write memory
+```
